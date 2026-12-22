@@ -17,7 +17,7 @@ from langchain_community.document_loaders import (
 )
 
 # ==========================================
-# PAGE CONFIG
+# 1. CONFIGURATION
 # ==========================================
 
 load_dotenv()
@@ -29,7 +29,7 @@ st.set_page_config(
 )
 
 # ==========================================
-# CUSTOM UI
+# 2. CUSTOM UI
 # ==========================================
 
 st.markdown("""
@@ -37,8 +37,8 @@ st.markdown("""
 
 /* Main layout */
 .block-container {
-    max-width: 1050px;
-    padding-top: 1.2rem;
+    max-width: 1100px;
+    padding-top: 1.5rem;
     padding-bottom: 5rem;
 }
 
@@ -65,10 +65,8 @@ section[data-testid="stSidebar"] > div {
 .app-subheading {
     color: #969ba8;
     font-size: 13px;
-    margin-bottom: 20px;
+    margin-bottom: 25px;
 }
-
-/* Chat message base */
 
 /* Chat message base */
 div[data-testid="stChatMessage"] {
@@ -79,7 +77,7 @@ div[data-testid="stChatMessage"] {
     width: fit-content;
 }
 
-/* USER MESSAGE - RIGHT SIDE */
+/* USER - RIGHT SIDE */
 div[data-testid="stChatMessage"]:has(
     [data-testid="stChatMessageAvatarUser"]
 ) {
@@ -91,7 +89,7 @@ div[data-testid="stChatMessage"]:has(
     border: 1px solid #414957;
 }
 
-/* AI MESSAGE - LEFT SIDE */
+/* ASSISTANT - LEFT SIDE */
 div[data-testid="stChatMessage"]:has(
     [data-testid="stChatMessageAvatarAssistant"]
 ) {
@@ -99,18 +97,6 @@ div[data-testid="stChatMessage"]:has(
     margin-right: auto !important;
     max-width: 90% !important;
     background: transparent;
-    border: none;
-}
-
-
-/* AI messages - LEFT */
-div[data-testid="stChatMessage"]:has(
-    [data-testid="chatAvatarIcon-assistant"]
-) {
-    margin-left: 0;
-    margin-right: auto;
-    max-width: 90%;
-    background-color: transparent;
     border: none;
 }
 
@@ -131,7 +117,7 @@ div[data-testid="stChatInput"] {
     min-height: 40px;
 }
 
-/* Remove Streamlit branding and toolbar */
+/* Hide Streamlit branding */
 #MainMenu {
     visibility: hidden;
 }
@@ -148,7 +134,6 @@ footer {
     display: none !important;
 }
 
-/* Header */
 header[data-testid="stHeader"] {
     background: transparent;
 }
@@ -163,21 +148,20 @@ hr {
 """, unsafe_allow_html=True)
 
 # ==========================================
-# API KEY
+# 3. GROQ API KEY
 # ==========================================
 
-api_key = (
-    st.secrets["GROQ_API_KEY"]
-    if "GROQ_API_KEY" in st.secrets
-    else os.getenv("GROQ_API_KEY")
-)
+try:
+    api_key = st.secrets.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY")
+except Exception:
+    api_key = os.getenv("GROQ_API_KEY")
 
 if not api_key:
     st.error("Groq API key not found. Configure GROQ_API_KEY.")
     st.stop()
 
 # ==========================================
-# LLM
+# 4. LANGUAGE MODEL
 # ==========================================
 
 llm = ChatGroq(
@@ -187,7 +171,7 @@ llm = ChatGroq(
 )
 
 # ==========================================
-# EMBEDDINGS
+# 5. EMBEDDINGS
 # ==========================================
 
 @st.cache_resource
@@ -199,7 +183,7 @@ def get_embeddings():
 embeddings = get_embeddings()
 
 # ==========================================
-# DOCUMENT LOADER
+# 6. DOCUMENT LOADER
 # ==========================================
 
 def load_document(uploaded_file):
@@ -223,13 +207,16 @@ def load_document(uploaded_file):
             loader = Docx2txtLoader(temp_path)
 
         elif extension in ["txt", "md"]:
-            loader = TextLoader(temp_path, encoding="utf-8")
+            loader = TextLoader(
+                temp_path,
+                encoding="utf-8"
+            )
 
         elif extension == "csv":
             loader = CSVLoader(temp_path)
 
         else:
-            raise ValueError("Unsupported file format")
+            raise ValueError("Unsupported file format.")
 
         documents = loader.load()
 
@@ -243,7 +230,7 @@ def load_document(uploaded_file):
             os.remove(temp_path)
 
 # ==========================================
-# VECTOR DATABASE
+# 7. CREATE VECTOR DATABASE
 # ==========================================
 
 def create_vector_db(files):
@@ -254,7 +241,7 @@ def create_vector_db(files):
         documents.extend(load_document(file))
 
     if not documents:
-        raise ValueError("No readable document content found.")
+        raise ValueError("No readable content found.")
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
@@ -281,14 +268,19 @@ def create_vector_db(files):
     return vector_db, len(chunks)
 
 # ==========================================
-# SESSION STATE + GREETING
+# 8. SESSION STATE
 # ==========================================
 
 if "messages" not in st.session_state:
+
     st.session_state.messages = [
         {
             "role": "assistant",
-            "content": "Hello! 👋 Welcome to Vijval AI. I'm ready to help you. Ask me anything or upload a document to get started!"
+            "content": (
+                "Hello! 👋 Welcome to Vijval AI. "
+                "I'm ready to help you. Ask me anything "
+                "or upload a document to get started!"
+            )
         }
     ]
 
@@ -299,7 +291,7 @@ if "file_hash" not in st.session_state:
     st.session_state.file_hash = None
 
 # ==========================================
-# SIDEBAR
+# 9. SIDEBAR
 # ==========================================
 
 with st.sidebar:
@@ -336,10 +328,12 @@ with st.sidebar:
                     st.session_state.file_hash = current_hash
 
                     st.success("Documents ready!")
-                    st.caption(f"{chunk_count} text chunks processed.")
+                    st.caption(
+                        f"{chunk_count} text chunks processed."
+                    )
 
                 except Exception as e:
-                    st.error(f"Processing failed: {e}")
+                    st.error(f"Document processing failed: {e}")
 
         else:
             st.success("Documents ready for questions.")
@@ -350,19 +344,25 @@ with st.sidebar:
 
     st.divider()
 
-    if st.button("🗑️ Clear conversation", use_container_width=True):
+    if st.button(
+        "🗑️ Clear conversation",
+        use_container_width=True
+    ):
 
         st.session_state.messages = [
             {
                 "role": "assistant",
-                "content": "Hello again! 👋 How can I help you today?"
+                "content": (
+                    "Hello again! 👋 "
+                    "How can I help you today?"
+                )
             }
         ]
 
         st.rerun()
 
 # ==========================================
-# HEADER
+# 10. HEADER
 # ==========================================
 
 st.markdown("""
@@ -373,24 +373,61 @@ Your intelligent AI assistant
 """, unsafe_allow_html=True)
 
 # ==========================================
-# RESPONSE GENERATOR
+# 11. EXTRACT TEXT FROM MODEL CHUNKS
+# ==========================================
+
+def extract_text(chunk):
+
+    content = getattr(chunk, "content", None)
+
+    if isinstance(content, str):
+        return content
+
+    if isinstance(content, list):
+
+        text_parts = []
+
+        for block in content:
+
+            if isinstance(block, str):
+                text_parts.append(block)
+
+            elif isinstance(block, dict):
+
+                if block.get("type") == "text":
+                    text_parts.append(
+                        block.get("text", "")
+                    )
+
+        return "".join(text_parts)
+
+    return ""
+
+# ==========================================
+# 12. GENERATE AI RESPONSE
 # ==========================================
 
 def stream_response(query):
 
     context = ""
-    vector_db = st.session_state.vector_db
 
-    if vector_db is not None:
+    # Retrieve relevant document information
+    if st.session_state.vector_db is not None:
 
-        retrieved_docs = vector_db.similarity_search(
-            query,
-            k=4
+        retrieved_docs = (
+            st.session_state.vector_db.similarity_search(
+                query,
+                k=4
+            )
         )
 
         for i, doc in enumerate(retrieved_docs):
 
-            source = doc.metadata.get("source", "Unknown")
+            source = doc.metadata.get(
+                "source",
+                "Unknown"
+            )
+
             page = doc.metadata.get("page")
 
             location = (
@@ -404,32 +441,36 @@ Document {i + 1}
 Source: {source}{location}
 Content:
 {doc.page_content}
+
 """
 
-    # Complete conversation history, excluding current query
+    # Previous conversation
     previous_messages = st.session_state.messages[:-1]
 
     chat_history = ""
 
     for message in previous_messages:
+
         chat_history += (
-            f"{message['role']}: {message['content']}\n"
+            f"{message['role']}: "
+            f"{message['content']}\n"
         )
 
     prompt = f"""
 You are Vijval's intelligent AI assistant.
 
-Use general knowledge and uploaded documents to answer questions.
+Answer questions accurately, naturally and clearly.
 
 INSTRUCTIONS:
-- Give accurate and helpful answers.
-- Use uploaded documents whenever relevant.
-- If documents do not contain the answer, use general knowledge.
-- Never invent information from uploaded documents.
+- Use uploaded documents when relevant.
+- If the documents do not contain the answer,
+  use your general knowledge.
+- Never invent information from documents.
 - Mention document names when relevant.
-- Remember details shared earlier in this conversation.
-- Maintain conversation continuity.
-- Answer naturally and clearly.
+- Remember information shared earlier in this conversation.
+- Maintain conversational continuity.
+- Answer follow-up questions using previous messages.
+- Avoid unnecessarily repeating previous answers.
 
 PREVIOUS CONVERSATION:
 {chat_history}
@@ -440,16 +481,19 @@ UPLOADED DOCUMENT CONTEXT:
 CURRENT QUESTION:
 {query}
 
-Provide your answer:
+Provide a helpful answer:
 """
 
+    # Stream model output
     for chunk in llm.stream(prompt):
 
-        if isinstance(chunk.content, str) and chunk.content:
-            yield chunk.content
+        text = extract_text(chunk)
+
+        if text:
+            yield text
 
 # ==========================================
-# DISPLAY CHAT HISTORY
+# 13. DISPLAY PREVIOUS MESSAGES
 # ==========================================
 
 for message in st.session_state.messages:
@@ -458,34 +502,67 @@ for message in st.session_state.messages:
         st.markdown(message["content"])
 
 # ==========================================
-# CHAT INPUT
+# 14. USER INPUT AND AI RESPONSE
 # ==========================================
 
 query = st.chat_input("Message Vijval AI...")
 
 if query:
 
+    # Save user message
     st.session_state.messages.append({
         "role": "user",
         "content": query
     })
 
+    # Display user on RIGHT
     with st.chat_message("user"):
         st.markdown(query)
 
+    # Display AI on LEFT
     with st.chat_message("assistant"):
+
+        response_placeholder = st.empty()
 
         try:
 
-            response = st.write_stream(
-                stream_response(query)
-            )
+            # Collect and display streamed text
+            full_response = ""
 
+            for text_chunk in stream_response(query):
+
+                full_response += text_chunk
+
+                response_placeholder.markdown(
+                    full_response + "▌"
+                )
+
+            # Handle empty response
+            if not full_response.strip():
+
+                full_response = (
+                    "I couldn't generate a response. "
+                    "Please try again."
+                )
+
+            # Display final response without cursor
+            response_placeholder.markdown(full_response)
+
+            # Save exactly one assistant message
             st.session_state.messages.append({
                 "role": "assistant",
-                "content": response
+                "content": full_response
             })
 
         except Exception as e:
-            st.error(f"Something went wrong: {e}")
 
+            error_message = (
+                f"Sorry, something went wrong: {str(e)}"
+            )
+
+            response_placeholder.error(error_message)
+
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": error_message
+            })
