@@ -17,7 +17,7 @@ from langchain_community.document_loaders import (
 )
 
 # ==========================================
-# CONFIGURATION
+# PAGE CONFIG
 # ==========================================
 
 load_dotenv()
@@ -35,67 +35,69 @@ st.set_page_config(
 st.markdown("""
 <style>
 
-/* Main page */
+/* Main layout */
 .block-container {
-    max-width: 1100px;
-    padding-top: 1.5rem;
+    max-width: 1050px;
+    padding-top: 1.2rem;
     padding-bottom: 5rem;
 }
 
 /* Sidebar */
 section[data-testid="stSidebar"] {
-    width: 260px !important;
+    width: 250px !important;
     background-color: #17191f;
     border-right: 1px solid #30333b;
 }
 
 section[data-testid="stSidebar"] > div {
-    padding-top: 2rem;
+    padding-top: 1.5rem;
 }
 
 /* Header */
 .app-heading {
-    font-size: 30px;
+    font-size: 29px;
     font-weight: 750;
     letter-spacing: -1px;
-    margin-bottom: 3px;
     color: #f4f4f5;
+    margin-bottom: 2px;
 }
 
 .app-subheading {
     color: #969ba8;
-    font-size: 14px;
-    margin-bottom: 25px;
+    font-size: 13px;
+    margin-bottom: 20px;
 }
 
-/* Chat messages */
+/* Chat message base */
 div[data-testid="stChatMessage"] {
-    padding: 12px 14px;
+    padding: 12px 15px;
     margin-bottom: 12px;
     border-radius: 14px;
-    border: none;
     gap: 10px;
+    width: fit-content;
 }
 
-/* User message on right */
+/* User messages - RIGHT */
 div[data-testid="stChatMessage"]:has(
     [data-testid="chatAvatarIcon-user"]
 ) {
     flex-direction: row-reverse;
     margin-left: auto;
-    width: fit-content;
-    max-width: 78%;
-    background: #303744;
+    margin-right: 0;
+    max-width: 75%;
+    background-color: #303744;
     border: 1px solid #414957;
 }
 
-/* AI message on left */
+/* AI messages - LEFT */
 div[data-testid="stChatMessage"]:has(
     [data-testid="chatAvatarIcon-assistant"]
 ) {
+    margin-left: 0;
     margin-right: auto;
-    max-width: 100%;
-    background: transparent;
+    max-width: 90%;
+    background-color: transparent;
+    border: none;
 }
 
 /* Message text */
@@ -112,26 +114,34 @@ div[data-testid="stChatInput"] {
 /* Buttons */
 .stButton > button {
     border-radius: 10px;
-    min-height: 42px;
+    min-height: 40px;
 }
 
-/* Hide default Streamlit footer and menu */
+/* Remove Streamlit branding and toolbar */
 #MainMenu {
     visibility: hidden;
 }
 
 footer {
-    visibility: hidden;
+    display: none !important;
 }
 
-/* Remove excess header space */
+[data-testid="stToolbar"] {
+    display: none !important;
+}
+
+[data-testid="stDeployButton"] {
+    display: none !important;
+}
+
+/* Header */
 header[data-testid="stHeader"] {
     background: transparent;
 }
 
-/* Smaller separators */
+/* Dividers */
 hr {
-    margin: 15px 0;
+    margin: 12px 0;
     border-color: #30333b;
 }
 
@@ -205,7 +215,7 @@ def load_document(uploaded_file):
             loader = CSVLoader(temp_path)
 
         else:
-            raise ValueError(f"Unsupported file: {extension}")
+            raise ValueError("Unsupported file format")
 
         documents = loader.load()
 
@@ -217,19 +227,6 @@ def load_document(uploaded_file):
     finally:
         if os.path.exists(temp_path):
             os.remove(temp_path)
-
-# ==========================================
-# SPLIT DOCUMENTS
-# ==========================================
-
-def split_documents(documents):
-
-    splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1000,
-        chunk_overlap=150
-    )
-
-    return splitter.split_documents(documents)
 
 # ==========================================
 # VECTOR DATABASE
@@ -245,7 +242,12 @@ def create_vector_db(files):
     if not documents:
         raise ValueError("No readable document content found.")
 
-    chunks = split_documents(documents)
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=1000,
+        chunk_overlap=150
+    )
+
+    chunks = splitter.split_documents(documents)
 
     file_hash = hashlib.sha256()
 
@@ -265,11 +267,16 @@ def create_vector_db(files):
     return vector_db, len(chunks)
 
 # ==========================================
-# SESSION STATE
+# SESSION STATE + GREETING
 # ==========================================
 
 if "messages" not in st.session_state:
-    st.session_state.messages = []
+    st.session_state.messages = [
+        {
+            "role": "assistant",
+            "content": "Hello! 👋 Welcome to Vijval AI. I'm ready to help you. Ask me anything or upload a document to get started!"
+        }
+    ]
 
 if "vector_db" not in st.session_state:
     st.session_state.vector_db = None
@@ -283,15 +290,10 @@ if "file_hash" not in st.session_state:
 
 with st.sidebar:
 
-    st.markdown("## ⚙️ Settings")
-    st.caption("Manage your AI assistant")
-
-    st.divider()
-
     st.markdown("### 📂 Knowledge Base")
 
     uploaded_files = st.file_uploader(
-        "Upload documents",
+        "Upload your documents",
         type=["pdf", "docx", "txt", "md", "csv"],
         accept_multiple_files=True
     )
@@ -311,6 +313,7 @@ with st.sidebar:
             with st.spinner("Processing documents..."):
 
                 try:
+
                     vector_db, chunk_count = create_vector_db(
                         uploaded_files
                     )
@@ -318,17 +321,14 @@ with st.sidebar:
                     st.session_state.vector_db = vector_db
                     st.session_state.file_hash = current_hash
 
-                    st.success(
-                        f"{len(uploaded_files)} document(s) processed"
-                    )
-
-                    st.caption(f"{chunk_count} text chunks created")
+                    st.success("Documents ready!")
+                    st.caption(f"{chunk_count} text chunks processed.")
 
                 except Exception as e:
                     st.error(f"Processing failed: {e}")
 
         else:
-            st.success("Documents ready for questions")
+            st.success("Documents ready for questions.")
 
     else:
         st.session_state.vector_db = None
@@ -338,22 +338,25 @@ with st.sidebar:
 
     if st.button("🗑️ Clear conversation", use_container_width=True):
 
-        st.session_state.messages = []
+        st.session_state.messages = [
+            {
+                "role": "assistant",
+                "content": "Hello again! 👋 How can I help you today?"
+            }
+        ]
+
         st.rerun()
 
-    st.caption("Powered by LangChain + Groq")
-
 # ==========================================
-# CHAT HEADER
+# HEADER
 # ==========================================
 
-st.markdown(
-    '<div class="app-heading">Vijval AI 🤖</div>'
-    '<div class="app-subheading">'
-    'Your intelligent assistant · Powered by Groq and RAG'
-    '</div>',
-    unsafe_allow_html=True
-)
+st.markdown("""
+<div class="app-heading">Vijval AI 🤖</div>
+<div class="app-subheading">
+Your intelligent AI assistant
+</div>
+""", unsafe_allow_html=True)
 
 # ==========================================
 # RESPONSE GENERATOR
@@ -364,7 +367,6 @@ def stream_response(query):
     context = ""
     vector_db = st.session_state.vector_db
 
-    # Retrieve document context
     if vector_db is not None:
 
         retrieved_docs = vector_db.similarity_search(
@@ -390,13 +392,12 @@ Content:
 {doc.page_content}
 """
 
-    # Full conversation history, excluding current question
+    # Complete conversation history, excluding current query
     previous_messages = st.session_state.messages[:-1]
 
     chat_history = ""
 
     for message in previous_messages:
-
         chat_history += (
             f"{message['role']}: {message['content']}\n"
         )
@@ -404,24 +405,20 @@ Content:
     prompt = f"""
 You are Vijval's intelligent AI assistant.
 
-KNOWLEDGE SOURCES:
-1. General knowledge.
-2. Uploaded documents.
-3. Previous conversation.
+Use general knowledge and uploaded documents to answer questions.
 
 INSTRUCTIONS:
-- Answer accurately and clearly.
-- Use uploaded documents when relevant.
+- Give accurate and helpful answers.
+- Use uploaded documents whenever relevant.
 - If documents do not contain the answer, use general knowledge.
-- Never fabricate document information.
-- Mention document names when using their information.
-- Remember personal information shared earlier in this conversation.
-- Use previous messages to understand follow-up questions.
-- Maintain conversational continuity.
-- Do not unnecessarily repeat previous answers.
+- Never invent information from uploaded documents.
+- Mention document names when relevant.
+- Remember details shared earlier in this conversation.
+- Maintain conversation continuity.
+- Answer naturally and clearly.
 
 PREVIOUS CONVERSATION:
-{chat_history if chat_history else "No previous conversation."}
+{chat_history}
 
 UPLOADED DOCUMENT CONTEXT:
 {context if context else "No documents uploaded."}
@@ -429,7 +426,7 @@ UPLOADED DOCUMENT CONTEXT:
 CURRENT QUESTION:
 {query}
 
-Give a helpful and natural answer:
+Provide your answer:
 """
 
     for chunk in llm.stream(prompt):
@@ -443,12 +440,7 @@ Give a helpful and natural answer:
 
 for message in st.session_state.messages:
 
-    role = message["role"]
-
-    if role == "ai":
-        role = "assistant"
-
-    with st.chat_message(role):
+    with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
 # ==========================================
@@ -481,5 +473,5 @@ if query:
             })
 
         except Exception as e:
-
             st.error(f"Something went wrong: {e}")
+
