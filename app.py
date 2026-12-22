@@ -69,6 +69,8 @@ section[data-testid="stSidebar"] > div {
 }
 
 /* Chat message base */
+
+/* Chat message base */
 div[data-testid="stChatMessage"] {
     padding: 12px 15px;
     margin-bottom: 12px;
@@ -77,17 +79,29 @@ div[data-testid="stChatMessage"] {
     width: fit-content;
 }
 
-/* User messages - RIGHT */
+/* USER MESSAGE - RIGHT SIDE */
 div[data-testid="stChatMessage"]:has(
-    [data-testid="chatAvatarIcon-user"]
+    [data-testid="stChatMessageAvatarUser"]
 ) {
-    flex-direction: row-reverse;
-    margin-left: auto;
-    margin-right: 0;
-    max-width: 75%;
+    flex-direction: row-reverse !important;
+    margin-left: auto !important;
+    margin-right: 0 !important;
+    max-width: 75% !important;
     background-color: #303744;
     border: 1px solid #414957;
 }
+
+/* AI MESSAGE - LEFT SIDE */
+div[data-testid="stChatMessage"]:has(
+    [data-testid="stChatMessageAvatarAssistant"]
+) {
+    margin-left: 0 !important;
+    margin-right: auto !important;
+    max-width: 90% !important;
+    background: transparent;
+    border: none;
+}
+
 
 /* AI messages - LEFT */
 div[data-testid="stChatMessage"]:has(
