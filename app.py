@@ -327,7 +327,7 @@ Content:
     # --------------------------------------
 
     # Previous 10 messages, excluding current question
-    previous_messages = st.session_state.messages[-11:-1]
+    previous_messages = st.session_state.messages[:-1]
 
     chat_history = ""
 
