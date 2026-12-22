@@ -19,11 +19,11 @@ from langchain_community.document_loaders import (
     CSVLoader
 )
 
-load_dotenv()
+# ==========================================
+# CONFIGURATION
+# ==========================================
 
-# ---------------------------------
-# STREAMLIT CONFIGURATION
-# ---------------------------------
+load_dotenv()
 
 st.set_page_config(
     page_title="Vijval's RAG ChatBot",
@@ -33,40 +33,54 @@ st.set_page_config(
 
 st.title("Vijval's Kumar ChatBot 🤖")
 st.markdown(
-    "My QnA Bot with LangChain, Groq and RAG!"
+    "My Intelligent QnA Bot with LangChain, Groq and RAG!"
 )
 
-# ---------------------------------
-# LLM CONFIGURATION
-# ---------------------------------
+# ==========================================
+# API KEY
+# ==========================================
+
+api_key = (
+    st.secrets["GROQ_API_KEY"]
+    if "GROQ_API_KEY" in st.secrets
+    else os.getenv("GROQ_API_KEY")
+)
+
+if not api_key:
+    st.error("Groq API key not found. Please configure GROQ_API_KEY.")
+    st.stop()
+
+# ==========================================
+# GROQ LLM
+# ==========================================
 
 llm = ChatGroq(
     model="openai/gpt-oss-120b",
     temperature=0.3,
-    api_key=os.getenv("GROQ_API_KEY")
+    api_key=api_key
 )
 
-# ---------------------------------
-# EMBEDDING MODEL
-# ---------------------------------
+# ==========================================
+# HUGGINGFACE EMBEDDINGS
+# ==========================================
 
 @st.cache_resource
 def get_embeddings():
+
     return HuggingFaceEmbeddings(
         model_name="sentence-transformers/all-MiniLM-L6-v2"
     )
 
 embeddings = get_embeddings()
 
-# ---------------------------------
+# ==========================================
 # DOCUMENT LOADER
-# ---------------------------------
+# ==========================================
 
 def load_document(uploaded_file):
 
     file_extension = uploaded_file.name.split(".")[-1].lower()
 
-    # Save uploaded file temporarily
     with tempfile.NamedTemporaryFile(
         delete=False,
         suffix=f".{file_extension}"
@@ -78,41 +92,47 @@ def load_document(uploaded_file):
     try:
 
         if file_extension == "pdf":
+
             loader = PyPDFLoader(temp_path)
 
         elif file_extension == "docx":
+
             loader = Docx2txtLoader(temp_path)
 
         elif file_extension in ["txt", "md"]:
+
             loader = TextLoader(
                 temp_path,
                 encoding="utf-8"
             )
 
         elif file_extension == "csv":
+
             loader = CSVLoader(temp_path)
 
         else:
+
             raise ValueError(
                 f"Unsupported file format: {file_extension}"
             )
 
         documents = loader.load()
 
-        # Store original filename in metadata
         for doc in documents:
+
             doc.metadata["source"] = uploaded_file.name
 
         return documents
 
     finally:
+
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
 
-# ---------------------------------
-# SPLIT DOCUMENTS
-# ---------------------------------
+# ==========================================
+# TEXT SPLITTER
+# ==========================================
 
 def split_documents(documents):
 
@@ -126,9 +146,9 @@ def split_documents(documents):
     return chunks
 
 
-# ---------------------------------
-# CREATE VECTOR DATABASE
-# ---------------------------------
+# ==========================================
+# CHROMADB VECTOR DATABASE
+# ==========================================
 
 def create_vector_db(uploaded_files):
 
@@ -141,14 +161,15 @@ def create_vector_db(uploaded_files):
         all_documents.extend(documents)
 
     if not all_documents:
-        raise ValueError("No readable content found in uploaded files.")
+        raise ValueError("No readable content found in uploaded documents.")
 
     chunks = split_documents(all_documents)
 
-    # Generate a unique collection name for these documents
+    # Generate collection name using uploaded file contents
     file_hash = hashlib.sha256()
 
     for uploaded_file in uploaded_files:
+
         file_hash.update(uploaded_file.name.encode("utf-8"))
         file_hash.update(uploaded_file.getvalue())
 
@@ -164,11 +185,30 @@ def create_vector_db(uploaded_files):
     return vector_db, len(chunks)
 
 
-# ---------------------------------
-# DOCUMENT UPLOAD UI
-# ---------------------------------
+# ==========================================
+# SESSION STATE
+# ==========================================
 
-st.sidebar.header("📂 Upload Documents")
+if "messages" not in st.session_state:
+
+    st.session_state.messages = []
+
+if "vector_db" not in st.session_state:
+
+    st.session_state.vector_db = None
+
+if "file_hash" not in st.session_state:
+
+    st.session_state.file_hash = None
+
+
+# ==========================================
+# SIDEBAR
+# ==========================================
+
+st.sidebar.title("⚙️ ChatBot Settings")
+
+st.sidebar.subheader("📂 Upload Documents")
 
 uploaded_files = st.sidebar.file_uploader(
     "Upload your documents",
@@ -176,38 +216,51 @@ uploaded_files = st.sidebar.file_uploader(
     accept_multiple_files=True
 )
 
+# ==========================================
+# PROCESS UPLOADED DOCUMENTS
+# ==========================================
+
 if uploaded_files:
 
-    # Detect whether the uploaded files have changed
     current_hash = hashlib.sha256()
 
     for file in uploaded_files:
+
         current_hash.update(file.name.encode("utf-8"))
         current_hash.update(file.getvalue())
 
     current_hash = current_hash.hexdigest()
 
-    if st.session_state.get("file_hash") != current_hash:
+    if st.session_state.file_hash != current_hash:
 
         with st.spinner("Processing documents and creating embeddings..."):
 
             try:
+
                 vector_db, chunk_count = create_vector_db(
                     uploaded_files
                 )
 
                 st.session_state.vector_db = vector_db
+
                 st.session_state.file_hash = current_hash
 
                 st.sidebar.success(
-                    f"Documents processed successfully! "
-                    f"{chunk_count} chunks stored in ChromaDB."
+                    f"Successfully processed {len(uploaded_files)} files!"
+                )
+
+                st.sidebar.info(
+                    f"Total chunks created: {chunk_count}"
                 )
 
             except Exception as e:
-                st.sidebar.error(f"Document processing failed: {e}")
+
+                st.sidebar.error(
+                    f"Document processing error: {e}"
+                )
 
     else:
+
         st.sidebar.success("Documents are ready for questions!")
 
 else:
@@ -215,31 +268,32 @@ else:
     st.session_state.vector_db = None
     st.session_state.file_hash = None
 
-    st.sidebar.info("Upload a document to enable RAG.")
 
-# ---------------------------------
-# CHAT HISTORY
-# ---------------------------------
+# ==========================================
+# CLEAR CHAT
+# ==========================================
 
-if "messages" not in st.session_state:
+if st.sidebar.button("🗑️ Clear Chat", use_container_width=True):
+
     st.session_state.messages = []
 
-for message in st.session_state.messages:
+    st.rerun()
 
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
 
-# ---------------------------------
-# RAG + GENERAL LLM RESPONSE
-# ---------------------------------
+# ==========================================
+# CHAT MEMORY + RAG RESPONSE
+# ==========================================
 
-def get_response(query):
+def stream_response(query):
 
     context = ""
 
-    vector_db = st.session_state.get("vector_db")
+    vector_db = st.session_state.vector_db
 
-    # Retrieve relevant document chunks if available
+    # --------------------------------------
+    # DOCUMENT RETRIEVAL
+    # --------------------------------------
+
     if vector_db is not None:
 
         retrieved_docs = vector_db.similarity_search(
@@ -250,94 +304,152 @@ def get_response(query):
         for i, doc in enumerate(retrieved_docs):
 
             source = doc.metadata.get("source", "Unknown")
+
             page = doc.metadata.get("page")
 
-            location = f", Page {page + 1}" if isinstance(page, int) else ""
-
-            context += (
-                f"\n[Document {i + 1}: {source}{location}]\n"
-                f"{doc.page_content}\n"
+            location = (
+                f", Page {page + 1}"
+                if isinstance(page, int)
+                else ""
             )
 
-    # Include recent conversation history
+            context += f"""
+Document {i + 1}
+Source: {source}{location}
+
+Content:
+{doc.page_content}
+
+"""
+
+    # --------------------------------------
+    # CONVERSATION MEMORY
+    # --------------------------------------
+
+    # Previous 10 messages, excluding current question
+    previous_messages = st.session_state.messages[-11:-1]
+
     chat_history = ""
 
-    for message in st.session_state.messages[-6:]:
-        chat_history += (
-            f"{message['role']}: {message['content']}\n"
-        )
+    for message in previous_messages:
 
-    # RAG prompt
+        chat_history += f"""
+{message['role']}: {message['content']}
+
+"""
+
+    # --------------------------------------
+    # COMBINE RAG + MEMORY + LLM KNOWLEDGE
+    # --------------------------------------
+
     prompt = f"""
 You are Vijval's intelligent AI chatbot.
 
-Answer the user's question using BOTH:
-1. Your general knowledge as an LLM.
-2. The uploaded document context, when relevant.
+You have three knowledge sources:
+
+1. Your general LLM knowledge.
+2. Uploaded document context.
+3. Previous conversation history.
 
 INSTRUCTIONS:
 
-- If the uploaded documents contain relevant information,
-  use that information in your answer.
-- If the documents do not contain the answer, use your
-  general knowledge.
-- Never invent information and present it as coming from
-  the uploaded document.
-- If the document and general knowledge contradict each other,
-  clearly explain the difference.
-- Give clear, accurate and well-structured answers.
+- Answer questions accurately and clearly.
+- Use uploaded document context whenever relevant.
+- If the uploaded document does not contain the answer,
+  answer using your general knowledge.
+- Never invent information and claim it came from a document.
 - Mention the document name when using document information.
+- Understand follow-up questions using previous conversation.
+- Maintain conversational continuity.
+- If document information contradicts general knowledge,
+  clearly explain the difference.
+- Do not unnecessarily repeat previous answers.
+
+PREVIOUS CONVERSATION:
+
+{chat_history if chat_history else "No previous conversation."}
 
 UPLOADED DOCUMENT CONTEXT:
+
 {context if context else "No documents have been uploaded."}
 
-CONVERSATION HISTORY:
-{chat_history}
+CURRENT USER QUESTION:
 
-USER QUESTION:
 {query}
 
-Provide the answer:
+Provide a helpful answer:
 """
 
-    response = llm.invoke(prompt)
+    # --------------------------------------
+    # STREAMING RESPONSE
+    # --------------------------------------
 
-    return response.content
+    for chunk in llm.stream(prompt):
+
+        if isinstance(chunk.content, str):
+
+            if chunk.content:
+
+                yield chunk.content
 
 
-# ---------------------------------
-# CHAT INPUT
-# ---------------------------------
+# ==========================================
+# DISPLAY PREVIOUS CHAT MESSAGES
+# ==========================================
+
+for message in st.session_state.messages:
+
+    role = message["role"]
+
+    if role == "ai":
+        role = "assistant"
+
+    with st.chat_message(role):
+
+        st.markdown(message["content"])
+
+
+# ==========================================
+# CHAT INPUT + TYPING EFFECT
+# ==========================================
 
 query = st.chat_input("Ask Anything..!")
 
 if query:
 
-    # Display user message
+    # Display user question
+
     st.session_state.messages.append(
-        {"role": "user", "content": query}
+        {
+            "role": "user",
+            "content": query
+        }
     )
 
     with st.chat_message("user"):
+
         st.markdown(query)
 
-    # Generate assistant response
+    # Generate assistant answer with streaming
+
     with st.chat_message("assistant"):
 
-        with st.spinner("Thinking..."):
+        try:
 
-            try:
-                response = get_response(query)
+            response = st.write_stream(
+                stream_response(query)
+            )
 
-                st.markdown(response)
+            # Save response in conversation memory
 
-                st.session_state.messages.append(
-                    {
-                        "role": "assistant",
-                        "content": response
-                    }
-                )
+            st.session_state.messages.append(
+                {
+                    "role": "assistant",
+                    "content": response
+                }
+            )
 
-            except Exception as e:
+        except Exception as e:
 
-                st.error(f"Error: {e}")
+            st.error(f"Something went wrong: {e}")
+
