@@ -5,13 +5,10 @@ import tempfile
 import streamlit as st
 
 from dotenv import load_dotenv
-
 from langchain_groq import ChatGroq
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
-
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-
 from langchain_community.document_loaders import (
     PyPDFLoader,
     Docx2txtLoader,
@@ -26,15 +23,120 @@ from langchain_community.document_loaders import (
 load_dotenv()
 
 st.set_page_config(
-    page_title="Vijval's RAG ChatBot",
+    page_title="Vijval AI",
     page_icon="🤖",
     layout="wide"
 )
 
-st.title("Vijval's Kumar ChatBot 🤖")
-st.markdown(
-    "My Intelligent QnA Bot with LangChain, Groq and RAG!"
-)
+# ==========================================
+# CUSTOM UI
+# ==========================================
+
+st.markdown("""
+<style>
+
+/* Main page */
+.block-container {
+    max-width: 1100px;
+    padding-top: 1.5rem;
+    padding-bottom: 5rem;
+}
+
+/* Sidebar */
+section[data-testid="stSidebar"] {
+    width: 260px !important;
+    background-color: #17191f;
+    border-right: 1px solid #30333b;
+}
+
+section[data-testid="stSidebar"] > div {
+    padding-top: 2rem;
+}
+
+/* Header */
+.app-heading {
+    font-size: 30px;
+    font-weight: 750;
+    letter-spacing: -1px;
+    margin-bottom: 3px;
+    color: #f4f4f5;
+}
+
+.app-subheading {
+    color: #969ba8;
+    font-size: 14px;
+    margin-bottom: 25px;
+}
+
+/* Chat messages */
+div[data-testid="stChatMessage"] {
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    border-radius: 14px;
+    border: none;
+    gap: 10px;
+}
+
+/* User message on right */
+div[data-testid="stChatMessage"]:has(
+    [data-testid="chatAvatarIcon-user"]
+) {
+    flex-direction: row-reverse;
+    margin-left: auto;
+    width: fit-content;
+    max-width: 78%;
+    background: #303744;
+    border: 1px solid #414957;
+}
+
+/* AI message on left */
+div[data-testid="stChatMessage"]:has(
+    [data-testid="chatAvatarIcon-assistant"]
+) {
+    margin-right: auto;
+    max-width: 100%;
+    background: transparent;
+}
+
+/* Message text */
+div[data-testid="stChatMessage"] p {
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+/* Chat input */
+div[data-testid="stChatInput"] {
+    border-radius: 14px;
+}
+
+/* Buttons */
+.stButton > button {
+    border-radius: 10px;
+    min-height: 42px;
+}
+
+/* Hide default Streamlit footer and menu */
+#MainMenu {
+    visibility: hidden;
+}
+
+footer {
+    visibility: hidden;
+}
+
+/* Remove excess header space */
+header[data-testid="stHeader"] {
+    background: transparent;
+}
+
+/* Smaller separators */
+hr {
+    margin: 15px 0;
+    border-color: #30333b;
+}
+
+</style>
+""", unsafe_allow_html=True)
 
 # ==========================================
 # API KEY
@@ -47,11 +149,11 @@ api_key = (
 )
 
 if not api_key:
-    st.error("Groq API key not found. Please configure GROQ_API_KEY.")
+    st.error("Groq API key not found. Configure GROQ_API_KEY.")
     st.stop()
 
 # ==========================================
-# GROQ LLM
+# LLM
 # ==========================================
 
 llm = ChatGroq(
@@ -61,12 +163,11 @@ llm = ChatGroq(
 )
 
 # ==========================================
-# HUGGINGFACE EMBEDDINGS
+# EMBEDDINGS
 # ==========================================
 
 @st.cache_resource
 def get_embeddings():
-
     return HuggingFaceEmbeddings(
         model_name="sentence-transformers/all-MiniLM-L6-v2"
     )
@@ -79,11 +180,11 @@ embeddings = get_embeddings()
 
 def load_document(uploaded_file):
 
-    file_extension = uploaded_file.name.split(".")[-1].lower()
+    extension = uploaded_file.name.split(".")[-1].lower()
 
     with tempfile.NamedTemporaryFile(
         delete=False,
-        suffix=f".{file_extension}"
+        suffix=f".{extension}"
     ) as temp_file:
 
         temp_file.write(uploaded_file.getvalue())
@@ -91,87 +192,66 @@ def load_document(uploaded_file):
 
     try:
 
-        if file_extension == "pdf":
-
+        if extension == "pdf":
             loader = PyPDFLoader(temp_path)
 
-        elif file_extension == "docx":
-
+        elif extension == "docx":
             loader = Docx2txtLoader(temp_path)
 
-        elif file_extension in ["txt", "md"]:
+        elif extension in ["txt", "md"]:
+            loader = TextLoader(temp_path, encoding="utf-8")
 
-            loader = TextLoader(
-                temp_path,
-                encoding="utf-8"
-            )
-
-        elif file_extension == "csv":
-
+        elif extension == "csv":
             loader = CSVLoader(temp_path)
 
         else:
-
-            raise ValueError(
-                f"Unsupported file format: {file_extension}"
-            )
+            raise ValueError(f"Unsupported file: {extension}")
 
         documents = loader.load()
 
         for doc in documents:
-
             doc.metadata["source"] = uploaded_file.name
 
         return documents
 
     finally:
-
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
-
 # ==========================================
-# TEXT SPLITTER
+# SPLIT DOCUMENTS
 # ==========================================
 
 def split_documents(documents):
 
-    text_splitter = RecursiveCharacterTextSplitter(
+    splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
         chunk_overlap=150
     )
 
-    chunks = text_splitter.split_documents(documents)
-
-    return chunks
-
+    return splitter.split_documents(documents)
 
 # ==========================================
-# CHROMADB VECTOR DATABASE
+# VECTOR DATABASE
 # ==========================================
 
-def create_vector_db(uploaded_files):
+def create_vector_db(files):
 
-    all_documents = []
+    documents = []
 
-    for uploaded_file in uploaded_files:
+    for file in files:
+        documents.extend(load_document(file))
 
-        documents = load_document(uploaded_file)
+    if not documents:
+        raise ValueError("No readable document content found.")
 
-        all_documents.extend(documents)
+    chunks = split_documents(documents)
 
-    if not all_documents:
-        raise ValueError("No readable content found in uploaded documents.")
-
-    chunks = split_documents(all_documents)
-
-    # Generate collection name using uploaded file contents
     file_hash = hashlib.sha256()
 
-    for uploaded_file in uploaded_files:
-
-        file_hash.update(uploaded_file.name.encode("utf-8"))
-        file_hash.update(uploaded_file.getvalue())
+    for file in files:
+        file_hash.update(file.name.encode("utf-8"))
+        file_hash.update(file.getvalue())
 
     collection_name = "docs_" + file_hash.hexdigest()[:20]
 
@@ -184,116 +264,107 @@ def create_vector_db(uploaded_files):
 
     return vector_db, len(chunks)
 
-
 # ==========================================
 # SESSION STATE
 # ==========================================
 
 if "messages" not in st.session_state:
-
     st.session_state.messages = []
 
 if "vector_db" not in st.session_state:
-
     st.session_state.vector_db = None
 
 if "file_hash" not in st.session_state:
-
     st.session_state.file_hash = None
-
 
 # ==========================================
 # SIDEBAR
 # ==========================================
 
-st.sidebar.title("⚙️ ChatBot Settings")
+with st.sidebar:
 
-st.sidebar.subheader("📂 Upload Documents")
+    st.markdown("## ⚙️ Settings")
+    st.caption("Manage your AI assistant")
 
-uploaded_files = st.sidebar.file_uploader(
-    "Upload your documents",
-    type=["pdf", "docx", "txt", "md", "csv"],
-    accept_multiple_files=True
+    st.divider()
+
+    st.markdown("### 📂 Knowledge Base")
+
+    uploaded_files = st.file_uploader(
+        "Upload documents",
+        type=["pdf", "docx", "txt", "md", "csv"],
+        accept_multiple_files=True
+    )
+
+    if uploaded_files:
+
+        current_hash = hashlib.sha256()
+
+        for file in uploaded_files:
+            current_hash.update(file.name.encode("utf-8"))
+            current_hash.update(file.getvalue())
+
+        current_hash = current_hash.hexdigest()
+
+        if st.session_state.file_hash != current_hash:
+
+            with st.spinner("Processing documents..."):
+
+                try:
+                    vector_db, chunk_count = create_vector_db(
+                        uploaded_files
+                    )
+
+                    st.session_state.vector_db = vector_db
+                    st.session_state.file_hash = current_hash
+
+                    st.success(
+                        f"{len(uploaded_files)} document(s) processed"
+                    )
+
+                    st.caption(f"{chunk_count} text chunks created")
+
+                except Exception as e:
+                    st.error(f"Processing failed: {e}")
+
+        else:
+            st.success("Documents ready for questions")
+
+    else:
+        st.session_state.vector_db = None
+        st.session_state.file_hash = None
+
+    st.divider()
+
+    if st.button("🗑️ Clear conversation", use_container_width=True):
+
+        st.session_state.messages = []
+        st.rerun()
+
+    st.caption("Powered by LangChain + Groq")
+
+# ==========================================
+# CHAT HEADER
+# ==========================================
+
+st.markdown(
+    '<div class="app-heading">Vijval AI 🤖</div>'
+    '<div class="app-subheading">'
+    'Your intelligent assistant · Powered by Groq and RAG'
+    '</div>',
+    unsafe_allow_html=True
 )
 
 # ==========================================
-# PROCESS UPLOADED DOCUMENTS
-# ==========================================
-
-if uploaded_files:
-
-    current_hash = hashlib.sha256()
-
-    for file in uploaded_files:
-
-        current_hash.update(file.name.encode("utf-8"))
-        current_hash.update(file.getvalue())
-
-    current_hash = current_hash.hexdigest()
-
-    if st.session_state.file_hash != current_hash:
-
-        with st.spinner("Processing documents and creating embeddings..."):
-
-            try:
-
-                vector_db, chunk_count = create_vector_db(
-                    uploaded_files
-                )
-
-                st.session_state.vector_db = vector_db
-
-                st.session_state.file_hash = current_hash
-
-                st.sidebar.success(
-                    f"Successfully processed {len(uploaded_files)} files!"
-                )
-
-                st.sidebar.info(
-                    f"Total chunks created: {chunk_count}"
-                )
-
-            except Exception as e:
-
-                st.sidebar.error(
-                    f"Document processing error: {e}"
-                )
-
-    else:
-
-        st.sidebar.success("Documents are ready for questions!")
-
-else:
-
-    st.session_state.vector_db = None
-    st.session_state.file_hash = None
-
-
-# ==========================================
-# CLEAR CHAT
-# ==========================================
-
-if st.sidebar.button("🗑️ Clear Chat", use_container_width=True):
-
-    st.session_state.messages = []
-
-    st.rerun()
-
-
-# ==========================================
-# CHAT MEMORY + RAG RESPONSE
+# RESPONSE GENERATOR
 # ==========================================
 
 def stream_response(query):
 
     context = ""
-
     vector_db = st.session_state.vector_db
 
-    # --------------------------------------
-    # DOCUMENT RETRIEVAL
-    # --------------------------------------
-
+    # Retrieve document context
     if vector_db is not None:
 
         retrieved_docs = vector_db.similarity_search(
@@ -304,7 +375,6 @@ def stream_response(query):
         for i, doc in enumerate(retrieved_docs):
 
             source = doc.metadata.get("source", "Unknown")
-
             page = doc.metadata.get("page")
 
             location = (
@@ -316,85 +386,59 @@ def stream_response(query):
             context += f"""
 Document {i + 1}
 Source: {source}{location}
-
 Content:
 {doc.page_content}
-
 """
 
-    # --------------------------------------
-    # CONVERSATION MEMORY
-    # --------------------------------------
-
-    # Previous 10 messages, excluding current question
+    # Full conversation history, excluding current question
     previous_messages = st.session_state.messages[:-1]
 
     chat_history = ""
 
     for message in previous_messages:
 
-        chat_history += f"""
-{message['role']}: {message['content']}
-
-"""
-
-    # --------------------------------------
-    # COMBINE RAG + MEMORY + LLM KNOWLEDGE
-    # --------------------------------------
+        chat_history += (
+            f"{message['role']}: {message['content']}\n"
+        )
 
     prompt = f"""
-You are Vijval's intelligent AI chatbot.
+You are Vijval's intelligent AI assistant.
 
-You have three knowledge sources:
-
-1. Your general LLM knowledge.
-2. Uploaded document context.
-3. Previous conversation history.
+KNOWLEDGE SOURCES:
+1. General knowledge.
+2. Uploaded documents.
+3. Previous conversation.
 
 INSTRUCTIONS:
-
-- Answer questions accurately and clearly.
-- Use uploaded document context whenever relevant.
-- If the uploaded document does not contain the answer,
-  answer using your general knowledge.
-- Never invent information and claim it came from a document.
-- Mention the document name when using document information.
-- Understand follow-up questions using previous conversation.
+- Answer accurately and clearly.
+- Use uploaded documents when relevant.
+- If documents do not contain the answer, use general knowledge.
+- Never fabricate document information.
+- Mention document names when using their information.
+- Remember personal information shared earlier in this conversation.
+- Use previous messages to understand follow-up questions.
 - Maintain conversational continuity.
-- If document information contradicts general knowledge,
-  clearly explain the difference.
 - Do not unnecessarily repeat previous answers.
 
 PREVIOUS CONVERSATION:
-
 {chat_history if chat_history else "No previous conversation."}
 
 UPLOADED DOCUMENT CONTEXT:
+{context if context else "No documents uploaded."}
 
-{context if context else "No documents have been uploaded."}
-
-CURRENT USER QUESTION:
-
+CURRENT QUESTION:
 {query}
 
-Provide a helpful answer:
+Give a helpful and natural answer:
 """
-
-    # --------------------------------------
-    # STREAMING RESPONSE
-    # --------------------------------------
 
     for chunk in llm.stream(prompt):
 
-        if isinstance(chunk.content, str):
-
-            if chunk.content:
-
-                yield chunk.content
-
+        if isinstance(chunk.content, str) and chunk.content:
+            yield chunk.content
 
 # ==========================================
-# DISPLAY PREVIOUS CHAT MESSAGES
+# DISPLAY CHAT HISTORY
 # ==========================================
 
 for message in st.session_state.messages:
@@ -405,32 +449,23 @@ for message in st.session_state.messages:
         role = "assistant"
 
     with st.chat_message(role):
-
         st.markdown(message["content"])
 
-
 # ==========================================
-# CHAT INPUT + TYPING EFFECT
+# CHAT INPUT
 # ==========================================
 
-query = st.chat_input("Ask Anything..!")
+query = st.chat_input("Message Vijval AI...")
 
 if query:
 
-    # Display user question
-
-    st.session_state.messages.append(
-        {
-            "role": "user",
-            "content": query
-        }
-    )
+    st.session_state.messages.append({
+        "role": "user",
+        "content": query
+    })
 
     with st.chat_message("user"):
-
         st.markdown(query)
-
-    # Generate assistant answer with streaming
 
     with st.chat_message("assistant"):
 
@@ -440,16 +475,11 @@ if query:
                 stream_response(query)
             )
 
-            # Save response in conversation memory
-
-            st.session_state.messages.append(
-                {
-                    "role": "assistant",
-                    "content": response
-                }
-            )
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": response
+            })
 
         except Exception as e:
 
             st.error(f"Something went wrong: {e}")
-
