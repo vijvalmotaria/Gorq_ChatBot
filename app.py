@@ -9,6 +9,7 @@ from langchain_groq import ChatGroq
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+
 from langchain_community.document_loaders import (
     PyPDFLoader,
     Docx2txtLoader,
@@ -16,9 +17,9 @@ from langchain_community.document_loaders import (
     CSVLoader
 )
 
-# ==========================================
+# ==================================================
 # 1. CONFIGURATION
-# ==========================================
+# ==================================================
 
 load_dotenv()
 
@@ -28,9 +29,9 @@ st.set_page_config(
     layout="wide"
 )
 
-# ==========================================
+# ==================================================
 # 2. CUSTOM UI
-# ==========================================
+# ==================================================
 
 st.markdown("""
 <style>
@@ -68,7 +69,7 @@ section[data-testid="stSidebar"] > div {
     margin-bottom: 25px;
 }
 
-/* Chat message base */
+/* Chat messages */
 div[data-testid="stChatMessage"] {
     padding: 12px 15px;
     margin-bottom: 12px;
@@ -77,7 +78,7 @@ div[data-testid="stChatMessage"] {
     width: fit-content;
 }
 
-/* USER - RIGHT SIDE */
+/* User - right side */
 div[data-testid="stChatMessage"]:has(
     [data-testid="stChatMessageAvatarUser"]
 ) {
@@ -89,7 +90,7 @@ div[data-testid="stChatMessage"]:has(
     border: 1px solid #414957;
 }
 
-/* ASSISTANT - LEFT SIDE */
+/* Assistant - left side */
 div[data-testid="stChatMessage"]:has(
     [data-testid="stChatMessageAvatarAssistant"]
 ) {
@@ -106,7 +107,7 @@ div[data-testid="stChatMessage"] p {
     line-height: 1.7;
 }
 
-/* Chat input */
+/* Input */
 div[data-testid="stChatInput"] {
     border-radius: 14px;
 }
@@ -147,12 +148,15 @@ hr {
 </style>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# 3. GROQ API KEY
-# ==========================================
+# ==================================================
+# 3. API KEY
+# ==================================================
 
 try:
-    api_key = st.secrets.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY")
+    api_key = (
+        st.secrets.get("GROQ_API_KEY")
+        or os.getenv("GROQ_API_KEY")
+    )
 except Exception:
     api_key = os.getenv("GROQ_API_KEY")
 
@@ -160,9 +164,9 @@ if not api_key:
     st.error("Groq API key not found. Configure GROQ_API_KEY.")
     st.stop()
 
-# ==========================================
+# ==================================================
 # 4. LANGUAGE MODEL
-# ==========================================
+# ==================================================
 
 llm = ChatGroq(
     model="openai/gpt-oss-120b",
@@ -170,21 +174,22 @@ llm = ChatGroq(
     api_key=api_key
 )
 
-# ==========================================
+# ==================================================
 # 5. EMBEDDINGS
-# ==========================================
+# ==================================================
 
 @st.cache_resource
 def get_embeddings():
+
     return HuggingFaceEmbeddings(
         model_name="sentence-transformers/all-MiniLM-L6-v2"
     )
 
 embeddings = get_embeddings()
 
-# ==========================================
+# ==================================================
 # 6. DOCUMENT LOADER
-# ==========================================
+# ==================================================
 
 def load_document(uploaded_file):
 
@@ -223,25 +228,28 @@ def load_document(uploaded_file):
         for doc in documents:
             doc.metadata["source"] = uploaded_file.name
 
+        # PDF page count is the number of loaded pages
         return documents
 
     finally:
+
         if os.path.exists(temp_path):
             os.remove(temp_path)
 
-# ==========================================
-# 7. CREATE VECTOR DATABASE
-# ==========================================
+# ==================================================
+# 7. CREATE DOCUMENT DATABASE
+# ==================================================
 
 def create_vector_db(files):
 
     documents = []
 
     for file in files:
-        documents.extend(load_document(file))
+        loaded = load_document(file)
+        documents.extend(loaded)
 
     if not documents:
-        raise ValueError("No readable content found.")
+        raise ValueError("No readable document content found.")
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=1000,
@@ -250,6 +258,7 @@ def create_vector_db(files):
 
     chunks = splitter.split_documents(documents)
 
+    # Unique database collection for uploaded files
     file_hash = hashlib.sha256()
 
     for file in files:
@@ -265,11 +274,11 @@ def create_vector_db(files):
         persist_directory="./chroma_db"
     )
 
-    return vector_db, len(chunks)
+    return vector_db, chunks, len(documents)
 
-# ==========================================
+# ==================================================
 # 8. SESSION STATE
-# ==========================================
+# ==================================================
 
 if "messages" not in st.session_state:
 
@@ -287,12 +296,18 @@ if "messages" not in st.session_state:
 if "vector_db" not in st.session_state:
     st.session_state.vector_db = None
 
+if "document_chunks" not in st.session_state:
+    st.session_state.document_chunks = []
+
 if "file_hash" not in st.session_state:
     st.session_state.file_hash = None
 
-# ==========================================
+if "document_info" not in st.session_state:
+    st.session_state.document_info = []
+
+# ==================================================
 # 9. SIDEBAR
-# ==========================================
+# ==================================================
 
 with st.sidebar:
 
@@ -316,31 +331,54 @@ with st.sidebar:
 
         if st.session_state.file_hash != current_hash:
 
-            with st.spinner("Processing documents..."):
+            with st.spinner("Reading and processing documents..."):
 
                 try:
 
-                    vector_db, chunk_count = create_vector_db(
+                    vector_db, chunks, page_count = create_vector_db(
                         uploaded_files
                     )
 
                     st.session_state.vector_db = vector_db
+                    st.session_state.document_chunks = chunks
                     st.session_state.file_hash = current_hash
 
-                    st.success("Documents ready!")
+                    st.session_state.document_info = [
+                        {
+                            "name": file.name,
+                            "size": len(file.getvalue())
+                        }
+                        for file in uploaded_files
+                    ]
+
+                    st.success("Documents ready for questions.")
+
                     st.caption(
-                        f"{chunk_count} text chunks processed."
+                        f"{page_count} pages/sections loaded · "
+                        f"{len(chunks)} text chunks created"
                     )
 
                 except Exception as e:
-                    st.error(f"Document processing failed: {e}")
+
+                    st.error(
+                        f"Document processing failed: {str(e)}"
+                    )
 
         else:
+
             st.success("Documents ready for questions.")
 
+            st.caption(
+                f"{len(st.session_state.document_chunks)} "
+                "text chunks available"
+            )
+
     else:
+
         st.session_state.vector_db = None
+        st.session_state.document_chunks = []
         st.session_state.file_hash = None
+        st.session_state.document_info = []
 
     st.divider()
 
@@ -361,9 +399,9 @@ with st.sidebar:
 
         st.rerun()
 
-# ==========================================
+# ==================================================
 # 10. HEADER
-# ==========================================
+# ==================================================
 
 st.markdown("""
 <div class="app-heading">Vijval AI 🤖</div>
@@ -372,9 +410,9 @@ Your intelligent AI assistant
 </div>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# 11. EXTRACT TEXT FROM MODEL CHUNKS
-# ==========================================
+# ==================================================
+# 11. EXTRACT MODEL TEXT
+# ==================================================
 
 def extract_text(chunk):
 
@@ -403,48 +441,72 @@ def extract_text(chunk):
 
     return ""
 
-# ==========================================
-# 12. GENERATE AI RESPONSE
-# ==========================================
+# ==================================================
+# 12. DOCUMENT RETRIEVAL
+# ==================================================
 
-def stream_response(query):
+def get_document_context(query):
 
-    context = ""
+    chunks = st.session_state.document_chunks
 
-    # Retrieve relevant document information
-    if st.session_state.vector_db is not None:
+    if not chunks:
+        return ""
 
-        retrieved_docs = (
+    # For smaller document collections, include every chunk.
+    # This avoids missing information from later PDF pages.
+    if len(chunks) <= 40:
+
+        selected_chunks = chunks
+
+    else:
+
+        # For larger collections, retrieve more relevant chunks.
+        selected_chunks = (
             st.session_state.vector_db.similarity_search(
                 query,
-                k=4
+                k=15
             )
         )
 
-        for i, doc in enumerate(retrieved_docs):
+    context = ""
 
-            source = doc.metadata.get(
-                "source",
-                "Unknown"
-            )
+    for index, doc in enumerate(selected_chunks):
 
-            page = doc.metadata.get("page")
+        source = doc.metadata.get(
+            "source",
+            "Unknown"
+        )
 
-            location = (
-                f", Page {page + 1}"
-                if isinstance(page, int)
-                else ""
-            )
+        page = doc.metadata.get("page")
 
-            context += f"""
-Document {i + 1}
-Source: {source}{location}
-Content:
+        if isinstance(page, int):
+            page_info = f"Page {page + 1}"
+        else:
+            page_info = "Page not specified"
+
+        context += f"""
+DOCUMENT SECTION {index + 1}
+Source: {source}
+Location: {page_info}
+
+CONTENT:
 {doc.page_content}
 
+--------------------------------
 """
 
-    # Previous conversation
+    return context
+
+# ==================================================
+# 13. GENERATE AI RESPONSE
+# ==================================================
+
+def stream_response(query):
+
+    # Retrieve document information
+    context = get_document_context(query)
+
+    # Previous conversation, excluding current question
     previous_messages = st.session_state.messages[:-1]
 
     chat_history = ""
@@ -459,32 +521,41 @@ Content:
     prompt = f"""
 You are Vijval's intelligent AI assistant.
 
-Answer questions accurately, naturally and clearly.
+You can answer using:
+1. Uploaded documents.
+2. General knowledge.
+3. Previous conversation.
 
-INSTRUCTIONS:
-- Use uploaded documents when relevant.
-- If the documents do not contain the answer,
-  use your general knowledge.
-- Never invent information from documents.
-- Mention document names when relevant.
-- Remember information shared earlier in this conversation.
+IMPORTANT DOCUMENT INSTRUCTIONS:
+
+- Read the complete supplied document context.
+- Check all available document sections before answering.
+- Do not assume that later pages are missing.
+- When asked about a specific step, search all supplied sections.
+- Give the exact information supported by the documents.
+- Mention the source filename and page number when possible.
+- If the requested information is genuinely absent, say so.
+- Never invent missing steps or document content.
+
+CONVERSATION INSTRUCTIONS:
+
+- Remember details shared earlier in this conversation.
 - Maintain conversational continuity.
-- Answer follow-up questions using previous messages.
+- Answer naturally and clearly.
 - Avoid unnecessarily repeating previous answers.
 
 PREVIOUS CONVERSATION:
-{chat_history}
+{chat_history if chat_history else "No previous conversation."}
 
-UPLOADED DOCUMENT CONTEXT:
+COMPLETE AVAILABLE DOCUMENT CONTEXT:
 {context if context else "No documents uploaded."}
 
 CURRENT QUESTION:
 {query}
 
-Provide a helpful answer:
+Provide a helpful and accurate answer:
 """
 
-    # Stream model output
     for chunk in llm.stream(prompt):
 
         text = extract_text(chunk)
@@ -492,18 +563,18 @@ Provide a helpful answer:
         if text:
             yield text
 
-# ==========================================
-# 13. DISPLAY PREVIOUS MESSAGES
-# ==========================================
+# ==================================================
+# 14. DISPLAY CHAT HISTORY
+# ==================================================
 
 for message in st.session_state.messages:
 
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# ==========================================
-# 14. USER INPUT AND AI RESPONSE
-# ==========================================
+# ==================================================
+# 15. CHAT INPUT
+# ==================================================
 
 query = st.chat_input("Message Vijval AI...")
 
@@ -515,20 +586,20 @@ if query:
         "content": query
     })
 
-    # Display user on RIGHT
+    # Display user on right
     with st.chat_message("user"):
         st.markdown(query)
 
-    # Display AI on LEFT
+    # Display assistant on left
     with st.chat_message("assistant"):
 
         response_placeholder = st.empty()
 
         try:
 
-            # Collect and display streamed text
             full_response = ""
 
+            # Stream and display response
             for text_chunk in stream_response(query):
 
                 full_response += text_chunk
@@ -537,7 +608,6 @@ if query:
                     full_response + "▌"
                 )
 
-            # Handle empty response
             if not full_response.strip():
 
                 full_response = (
@@ -545,10 +615,9 @@ if query:
                     "Please try again."
                 )
 
-            # Display final response without cursor
             response_placeholder.markdown(full_response)
 
-            # Save exactly one assistant message
+            # Save assistant response
             st.session_state.messages.append({
                 "role": "assistant",
                 "content": full_response
